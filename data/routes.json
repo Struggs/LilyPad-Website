@@ -1,0 +1,13 @@
+{
+  "BNA": ["DFW", "ORD", "DEN", "LAX", "MIA", "JFK"],
+  "DFW": ["BNA", "LAX", "JFK", "MIA", "DEN", "LAS"],
+  "ORD": ["BNA", "DFW", "JFK", "LAX", "MIA", "DEN"],
+  "DEN": ["BNA", "DFW", "LAX", "LAS", "ORD", "SEA"],
+  "LAX": ["BNA", "DFW", "JFK", "LAS", "SEA", "DEN"],
+  "MIA": ["BNA", "DFW", "JFK", "ORD", "ATL", "LAX"],
+  "JFK": ["BNA", "DFW", "LAX", "MIA", "ORD", "ATL"],
+  "LAS": ["DFW", "DEN", "LAX", "SEA", "ORD", "BNA"],
+  "SEA": ["DEN", "LAX", "LAS", "DFW", "ORD", "JFK"],
+  "ATL": ["BNA", "MIA", "JFK", "DFW", "LAX", "ORD"],
+  "LHR": ["JFK", "LAX", "MIA", "ORD", "DFW", "ATL"]
+}

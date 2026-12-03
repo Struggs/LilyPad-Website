@@ -1,0 +1,23 @@
+﻿{
+    "license":  "Public domain (Unlicense)",
+    "revision":  "4834fe2a5dc1479597361b42f1855ba458c4c80c",
+    "files":  [
+                  {
+                      "url":  "https://raw.githubusercontent.com/davidmegginson/ourairports-data/4834fe2a5dc1479597361b42f1855ba458c4c80c/airports.csv",
+                      "name":  "airports.csv",
+                      "sha256":  "f310a124ea1e6fb0e3a7db7737b9e5021d2e5718666bc140e66bbc1170cc4d88"
+                  },
+                  {
+                      "url":  "https://raw.githubusercontent.com/davidmegginson/ourairports-data/4834fe2a5dc1479597361b42f1855ba458c4c80c/countries.csv",
+                      "name":  "countries.csv",
+                      "sha256":  "2a9dbee691125b0cdb8ceb5fe227c48c903f99c488963b8e53e2ab366521c639"
+                  },
+                  {
+                      "url":  "https://raw.githubusercontent.com/davidmegginson/ourairports-data/4834fe2a5dc1479597361b42f1855ba458c4c80c/regions.csv",
+                      "name":  "regions.csv",
+                      "sha256":  "9220d6582b804cfdec8432e5bb21456699c9df8969bf5d8886beb62ff0b1318b"
+                  }
+              ],
+    "terms":  "https://ourairports.com/data/",
+    "retrievedUtc":  "2026-12-03T23:40:13.4935609Z"
+}

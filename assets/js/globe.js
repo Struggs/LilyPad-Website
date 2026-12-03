@@ -26,7 +26,11 @@ export function createGlobe(element, onAirportClick) {
         .atmosphereAltitude(0.16)
         .pointLat("lat").pointLng("lng").pointAltitude(0.012)
         .pointRadius("size").pointColor("color")
-        .pointLabel(point => `${point.code} — ${point.city || point.name}`)
+        .pointLabel(point => {
+            const label = document.createElement("span");
+            label.textContent = `${point.code} — ${point.city || point.name}`;
+            return label;
+        })
         .onPointClick(point => { if (typeof onAirportClick === "function") { onAirportClick(point); }})
         .arcStartLat("startLat").arcStartLng("startLng")
         .arcEndLat("endLat").arcEndLng("endLng")

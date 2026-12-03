@@ -1238,3 +1238,10 @@ async function start() {
 }
 
 start();
+
+if (new URLSearchParams(window.location.search).get("supabase-check") === "1") {
+    void import("./supabaseClient.js")
+        .then(({ checkSupabaseConnection }) => checkSupabaseConnection())
+        .then(() => console.info("Supabase check passed (HTTP 200)."))
+        .catch(() => console.warn("Supabase check failed. See Network for details."));
+}

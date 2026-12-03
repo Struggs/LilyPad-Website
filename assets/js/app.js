@@ -1200,11 +1200,11 @@ async function start() {
             routes
         ] = await Promise.all([
             loadAirports(
-                "data/world-airports.csv"
+                "/data/world-airports.csv"
             ),
 
             loadRoutes(
-                "data/routes.json"
+                "/data/routes.json"
             )
         ]);
 

@@ -689,6 +689,7 @@ h1 span {
 ======================================== */
 
 .globe-stage {
+    --itinerary-tab-width: 56px;
     width: 100%;
     min-width: 0;
     height: 760px;
@@ -736,10 +737,41 @@ h1 span {
     display: block;
 }
 
+.airport-cluster-picker {
+    width: min(28rem, calc(100% - 2rem));
+    max-height: min(70vh, 34rem);
+    overflow: auto;
+    padding: 20px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    color: var(--text);
+    background: #fff;
+}
+
+.airport-cluster-picker::backdrop {
+    background: rgba(9, 34, 49, 0.45);
+}
+
+.airport-cluster-options {
+    display: grid;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.airport-cluster-picker button {
+    min-height: 42px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #f4fbf7;
+    color: var(--text);
+    cursor: pointer;
+}
+
 .globe-controls {
     position: absolute;
 
-    left: 20px;
+    left: calc(var(--itinerary-tab-width) + 12px);
     bottom: 96px;
 
     display: grid;
@@ -891,7 +923,6 @@ h1 span {
 ======================================== */
 
 .itinerary-drawer {
-    --itinerary-tab-width: 56px;
     width: var(--itinerary-tab-width);
 
     position: absolute;
@@ -1970,6 +2001,7 @@ h1 span {
 
     .globe-stage {
         height: 520px;
+        --itinerary-tab-width: 48px;
 
         grid-template-columns:
             48px
@@ -1988,7 +2020,6 @@ h1 span {
     }
 
     .itinerary-drawer {
-        --itinerary-tab-width: 48px;
         border-radius:
             0 0 0 22px;
     }
@@ -2000,7 +2031,6 @@ h1 span {
     }
 
     .globe-controls {
-        left: 12px;
         bottom: 112px;
     }
 
@@ -2012,7 +2042,7 @@ h1 span {
     }
 
     .airport-badge {
-        left: 14px;
+        left: calc(var(--itinerary-tab-width) + 10px);
         right: 14px;
         bottom: 16px;
 

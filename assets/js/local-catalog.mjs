@@ -51,9 +51,16 @@ export async function openLocalCatalog(fetcher = fetch) {
         id, { id, lat: lat / 100000, lng: lng / 100000, type, score, namespace: manifest.namespace,
             release: manifest.version, code: "", name: "Airport" }
     ]));
-    let providerIndex, privateCrosswalk, searchEngine, routes;
+    let providerIndex, privateCrosswalk, searchEngine, searchRowsById, routes;
+    let disposeWorker = () => {};
+    let disposed = false;
     const hydrated = new Map();
     const references = new Map();
+
+    function searchRows() {
+        searchRowsById ??= artifact("search").then(rows => new Map(rows.map(row => [row[0], row])));
+        return searchRowsById;
+    }
 
     async function detail(id) {
         if (!idPattern.test(id ?? "")) return null;
@@ -95,8 +102,9 @@ export async function openLocalCatalog(fetcher = fetch) {
             const airport = await hydrate(`ourairports:${historical[1]}`);
             return airport ? [airport] : [];
         }
-        searchEngine ??= artifact("search").then(rows => {
-            const byId = new Map(rows.map(row => [row[0], row]));
+        searchEngine ??= searchRows().then(byId => {
+            if (disposed) throw Error("Catalog session ended.");
+            const rows = [...byId.values()];
             if (typeof Worker !== "function") return { find: indexAirportSearch(rows), byId };
             const worker = new Worker(new URL("./catalog-search.worker.mjs", import.meta.url), { type: "module" });
             const requests = new Map();
@@ -113,6 +121,11 @@ export async function openLocalCatalog(fetcher = fetch) {
             worker.onmessage = ({ data }) => {
                 requests.get(data.id)?.resolve(data.ids);
                 requests.delete(data.id);
+            };
+            disposeWorker = () => {
+                worker.terminate();
+                for (const { resolve } of requests.values()) resolve([]);
+                requests.clear();
             };
             worker.postMessage({ rows });
             return { byId, find: query => workerFailed ? findLocally(query) : new Promise(resolve => {
@@ -134,6 +147,20 @@ export async function openLocalCatalog(fetcher = fetch) {
         version: manifest.version, namespace: manifest.namespace,
         count: points.size,
         mapPoints: () => points.values(),
+        dispose() {
+            disposed = true;
+            disposeWorker();
+            cache.clear();
+            hydrated.clear();
+            references.clear();
+        },
+        async labels(ids) {
+            const rows = await searchRows();
+            return new Map(ids.flatMap(id => {
+                const row = rows.get(id);
+                return row ? [[id, row[6] ? `${row[1]} (${row[6]})` : `${row[1]} · ${row[8]}`]] : [];
+            }));
+        },
         hydrate, search,
         remember(airport) {
             if (airport?.namespace !== manifest.namespace || airport.release !== manifest.version) return;

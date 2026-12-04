@@ -207,6 +207,7 @@ const state = {
 
     resolver: null,
     catalog: null,
+    clusterPicker: null,
 
     routes:
         new Map(),
@@ -1003,9 +1004,14 @@ function search(selectFirst = false) {
         const query = elements.searchInput.value;
         const request = ++searchSequence;
         if (!query.trim()) return renderResults([]);
+        const started = performance.now();
         state.catalog.search(query).then(results => {
             if (request !== searchSequence || elements.searchInput.value !== query) return;
             renderResults(results);
+            if (performance.getEntriesByName("lily-pad:catalog-search").length >= 120) {
+                performance.clearMeasures("lily-pad:catalog-search");
+            }
+            performance.measure("lily-pad:catalog-search", { start: started });
             if (selectFirst && results.length) chooseAirport(results[0]);
         }).catch(() => {
             if (request !== searchSequence) return;
@@ -1168,9 +1174,16 @@ function bindEvents() {
 
 async function start() {
     try {
-        createGlobe(
+        const useLocalCatalog = import.meta.env.DEV
+            && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname)
+            && new URLSearchParams(window.location.search).get("local-catalog") === "1";
+        const globe = createGlobe(
             elements.globe,
             airportPoint => {
+                if (state.clusterPicker) {
+                    state.clusterPicker.select(airportPoint);
+                    return;
+                }
                 const fullAirport =
                     state.resolver?.byIdentity(airportPoint);
 
@@ -1179,7 +1192,8 @@ async function start() {
                         fullAirport
                     );
                 }
-            }
+            },
+            useLocalCatalog
         );
 
         applyGlobeTheme(
@@ -1188,12 +1202,27 @@ async function start() {
 
         bindEvents();
 
-        if (import.meta.env.DEV && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname)
-            && new URLSearchParams(window.location.search).get("local-catalog") === "1") {
+        if (useLocalCatalog) {
             try {
-                const { openLocalCatalog } = await import("./local-catalog.mjs");
+                const [{ openLocalCatalog }, { createGlobeCamera }, { startAirportLod }, { createAirportClusterPicker }] = await Promise.all([
+                    import("./local-catalog.mjs"), import("./globe-camera.mjs"), import("./airport-lod.mjs"),
+                    import("./airport-cluster-picker.mjs")
+                ]);
                 const catalog = await openLocalCatalog();
-                renderCatalogBackground([...catalog.mapPoints()].sort((a, b) => b.score - a.score).slice(0, 60));
+                const camera = createGlobeCamera(globe, elements.globe);
+                const picker = createAirportClusterPicker(catalog, camera, chooseAirport,
+                    elements.globe.parentElement.querySelector(".globe-controls"));
+                const stopLod = startAirportLod(camera, catalog.mapPoints(), (points, level) => {
+                    renderCatalogBackground(points);
+                    picker.update(points);
+                    elements.globe.setAttribute("aria-label", `Interactive airport globe, detail level ${level}, ${points.length} background markers`);
+                });
+                if (import.meta.hot) import.meta.hot.dispose(() => {
+                    stopLod();
+                    picker.dispose();
+                    catalog.dispose();
+                });
+                state.clusterPicker = picker;
                 state.catalog = state.resolver = catalog;
                 elements.searchInput.value = "";
                 elements.routeCards.textContent = "Choose an airport to see its sample connections.";

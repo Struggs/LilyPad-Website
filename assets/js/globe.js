@@ -11,6 +11,7 @@ let activeTheme = "summer";
 let currentOrigin = null;
 let currentDestinations = [];
 let savedLegs = [];
+let backgroundPoints = [];
 let itineraryOnlyMode = false;
 
 export function createGlobe(element, onAirportClick) {
@@ -151,6 +152,11 @@ export function renderStartupPoints(airports) {
     resetView();
 }
 
+export function renderCatalogBackground(airports) {
+    backgroundPoints = airports.map(airport => ({ ...airport, size: 0.2, color: "#58ad21" }));
+    if (globe) redrawGlobe();
+}
+
 function redrawGlobe() {
     if (!globe) return;
 
@@ -205,7 +211,7 @@ function redrawGlobe() {
             arcType: "saved"
         }));
 
-    const points = new Map();
+    const points = new Map(backgroundPoints.map(point => [point.id, point]));
 
     if ( currentOrigin && !itineraryOnlyMode ) {
         points.set(
@@ -304,13 +310,14 @@ export function renderSavedLegs(
 
 export function renderRoutes(
     origin,
-    destinations
+    destinations,
+    focus = true
 ) {
     currentOrigin = origin;
     currentDestinations = destinations;
 
     redrawGlobe();
-    focusAirport(origin);
+    if (focus) focusAirport(origin);
 }
 
 export function focusAirport(airport) {

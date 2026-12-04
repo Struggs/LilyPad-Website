@@ -30,12 +30,15 @@ The importer checks source hashes before parsing. It resolves country and region
 
 The exports are read from one PostgreSQL snapshot and contain only explicitly selected public airport and sample-route columns. IDs are JSON strings to preserve bigint precision. Map coordinates use integer units of 1e-5 degrees. Map and search exclude closed or retired facilities, while details retain them for historical lookup. Each artifact is named by its SHA-256, and the versioned manifest records hashes, counts, raw sizes, and estimated compressed sizes. A future publisher can serve these artifacts with immutable caching and a revalidated pointer to the current manifest. The current outputs are ignored under `data/catalog-build/` and are outside Vite's public asset directory.
 
-Version 1 layouts:
+Version 2 layout and local preview:
 
 - Map tuples contain ID, quantized latitude and longitude, physical type, and display priority.
 - Search tuples contain ID, name, municipality, country, country code, region, IATA, ICAO, source identifier, source numeric ID, GPS code, and local code.
-- Detail objects contain the display fields, precise coordinates, classification, operational status, catalog lifecycle, and scheduled-service flag.
+- Detail objects contain the display fields, precise coordinates, classification, operational status, catalog lifecycle, scheduled-service flag and the portable OurAirports source ID. Chunks contain at most 512 database IDs from a single numeric range.
+- The provider index maps every OurAirports source ID to its database ID, including closed and retired facilities.
 - Route tuples contain origin ID, destination ID, and display order. Each route is a sample connection.
+
+Run the Vite development server on loopback and visit `http://127.0.0.1:5173/?local-catalog=1` after generating the local artifacts. That mode accepts only the disposable local catalog namespace, hashes the manifest and each requested artifact, and holds the same release until reload. Search loads on demand and uses a same-origin worker when available. Enter `history:ourairports:<source-id>` for explicit historical lookup. The globe uses 60 temporary background points plus selected and itinerary overlays. The private crosswalk is for loopback migration testing only. The ordinary dev URL and production build use the existing CSV and JSON. No local catalog files belong in a deployed build.
 
 Keep the existing CSV, JSON and browser itinerary storage until the catalog adapter and authenticated storage pass parity checks. Preserve the current search ranking and route order. Keep the search index independent of visible map markers. In the signed-in itinerary UI, use the stable leg ID for updates and removals so editing one repeated segment does not affect another. Preserve guest storage and make importing it into an account an explicit action. PostGIS-backed viewport queries, MapLibre and vector tiles are deferred.
 

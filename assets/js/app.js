@@ -17,6 +17,7 @@ import {
     createGlobe,
     renderRoutes,
     renderStartupPoints,
+    renderCatalogBackground,
     renderSavedLegs,
     focusAirport,
     zoomBy,
@@ -205,6 +206,7 @@ const state = {
         new Map(),
 
     resolver: null,
+    catalog: null,
 
     routes:
         new Map(),
@@ -230,6 +232,8 @@ const state = {
 // ITINERARY DRAWER STATE
 // ========================================
 
+let searchSequence = 0;
+let selectionSequence = 0;
 
 
 // ========================================
@@ -475,6 +479,8 @@ function handleSaveLeg(
     origin,
     destination
 ) {
+    state.catalog?.remember(origin);
+    state.catalog?.remember(destination);
     state.itinerary =
         saveLeg(
             origin,
@@ -969,10 +975,45 @@ function renderResults(results) {
 }
 
 function chooseAirport(airport) {
-    return selectAirport(airport);
+    if (!state.catalog) return selectAirport(airport);
+    const request = ++selectionSequence;
+    state.catalog.select(airport).then(detail => {
+        if (request !== selectionSequence || !detail) return;
+        state.catalog.remember(detail);
+        selectAirport(detail);
+        return state.catalog.destinations(detail).then(destinations => {
+            if (request !== selectionSequence || state.selected?.id !== detail.id) return;
+            for (const airport of destinations) state.catalog.remember(airport);
+            state.routes.set(detail.id, destinations);
+            renderRouteCards(elements.routeCards, detail, destinations, chooseAirport, handleSaveLeg);
+            renderRoutes(detail, destinations, false);
+            setStatus(elements.status, `${detail.name} selected. ${destinations.length} sample routes shown.`);
+        }).catch(() => {
+            if (request === selectionSequence && state.selected?.id === detail.id) {
+                setStatus(elements.status, "Airport selected. The sample routes could not load.");
+            }
+        });
+    }).catch(() => {
+        if (request === selectionSequence) setStatus(elements.status, "Airport details could not load.");
+    });
 }
 
 function search(selectFirst = false) {
+    if (state.catalog) {
+        const query = elements.searchInput.value;
+        const request = ++searchSequence;
+        if (!query.trim()) return renderResults([]);
+        state.catalog.search(query).then(results => {
+            if (request !== searchSequence || elements.searchInput.value !== query) return;
+            renderResults(results);
+            if (selectFirst && results.length) chooseAirport(results[0]);
+        }).catch(() => {
+            if (request !== searchSequence) return;
+            renderResults([]);
+            setStatus(elements.status, "Catalog search could not load. Globe exploration is still available.");
+        });
+        return [];
+    }
     const results =
         findAirports(
             state.airports,
@@ -1009,6 +1050,7 @@ function bindEvents() {
             if (
                 !elements.searchInput.value.trim()
             ) {
+                ++searchSequence;
                 clearElement(
                     elements.searchResults
                 );
@@ -1036,6 +1078,7 @@ function bindEvents() {
             }
 
             if (event.key === "Escape") {
+                ++searchSequence;
                 clearElement(
                     elements.searchResults
                 );
@@ -1144,6 +1187,27 @@ async function start() {
         );
 
         bindEvents();
+
+        if (import.meta.env.DEV && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname)
+            && new URLSearchParams(window.location.search).get("local-catalog") === "1") {
+            try {
+                const { openLocalCatalog } = await import("./local-catalog.mjs");
+                const catalog = await openLocalCatalog();
+                renderCatalogBackground([...catalog.mapPoints()].sort((a, b) => b.score - a.score).slice(0, 60));
+                state.catalog = state.resolver = catalog;
+                elements.searchInput.value = "";
+                elements.routeCards.textContent = "Choose an airport to see its sample connections.";
+                setStatus(elements.status, `${catalog.count.toLocaleString()} airports loaded. Search or select a marker.`);
+                updateItinerary();
+                const savedReferences = new Set([state.itineraryStart,
+                    ...state.itinerary.flatMap(leg => [leg.origin, leg.destination])]);
+                Promise.allSettled([...savedReferences].map(reference => catalog.hydrate(reference)))
+                    .then(updateItinerary);
+                return;
+            } catch {
+                setStatus(elements.status, "Local catalog unavailable. Loading the existing explorer.");
+            }
+        }
 
         const [
             airportData,

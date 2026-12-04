@@ -1,15 +1,21 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
-import { localSql, sha256 } from './catalog-support.mjs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { sha256 } from './catalog-support.mjs';
+import { externalPath, hostedProject, parseOperator } from './catalog-operator.mjs';
 import { CATALOG_SCHEMA_VERSION, LOCAL_NAMESPACE, detailChunkKey, releaseIdentity } from '../assets/js/catalog-format.mjs';
 
-const mode = process.argv[2];
-if (process.argv.length !== 3 || !['--validate', '--write-local'].includes(mode)) {
-    throw Error('Usage: node scripts/export-public-catalog.mjs --validate | --write-local');
-}
+const operator = parseOperator("export", process.argv.slice(2));
+const directory = operator.hosted
+    ? pathToFileURL(externalPath("LILYPAD_HOSTED_CATALOG_DIR", true) + path.sep)
+    : operator.output;
+const write = operator.mode !== "--validate";
+if (operator.hosted && readdirSync(directory).length) throw Error("Use an empty private directory for the hosted release.");
+const writeOptions = operator.hosted ? { flag: "wx" } : undefined;
 
 // One read-only snapshot, explicit column allowlists, and IDs serialized as strings.
-const parts = JSON.parse(localSql(`
+const parts = JSON.parse(operator.sql(`
     begin isolation level repeatable read read only;
     select json_build_object(
       'map', coalesce((select json_agg(json_build_array(id::text, round(latitude_deg * 100000)::int,
@@ -42,8 +48,8 @@ if (!ids.size || ids.size !== parts.map.length || ids.size !== parts.search.leng
     throw Error('Catalog identity or route references did not validate');
 }
 
-const directory = new URL('../data/catalog-build/', import.meta.url);
-const manifest = { schemaVersion: CATALOG_SCHEMA_VERSION, namespace: LOCAL_NAMESPACE, artifacts: {} };
+const namespace = operator.hosted ? `lily-pad:hosted:${hostedProject}` : LOCAL_NAMESPACE;
+const manifest = { schemaVersion: CATALOG_SCHEMA_VERSION, namespace, artifacts: {} };
 const details = new Map();
 const provider = [];
 for (const row of parts.details) {
@@ -55,7 +61,7 @@ for (const row of parts.details) {
 delete parts.details;
 parts.provider = provider;
 for (const [key, chunk] of details) parts[`details-${key}`] = chunk;
-if (mode === '--write-local') mkdirSync(directory, { recursive: true });
+if (write && !operator.hosted) mkdirSync(directory, { recursive: true });
 for (const [name, rows] of Object.entries(parts)) {
     const bytes = Buffer.from(JSON.stringify(rows));
     const hash = sha256(bytes);
@@ -65,13 +71,13 @@ for (const [name, rows] of Object.entries(parts)) {
         gzipBytes: gzipSync(bytes).length,
         brotliBytes: brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }).length
     };
-    if (mode === '--write-local') writeFileSync(new URL(file, directory), bytes);
+    if (write) writeFileSync(new URL(file, directory), bytes, writeOptions);
 }
 manifest.version = sha256(releaseIdentity(manifest));
-if (mode === '--write-local') {
+if (write) {
     const json = JSON.stringify(manifest, null, 2) + '\n';
-    writeFileSync(new URL(`manifest.${manifest.version}.json`, directory), json);
-    writeFileSync(new URL('manifest.local.json', directory), json);
+    writeFileSync(new URL(`manifest.${manifest.version}.json`, directory), json, writeOptions);
+    if (!operator.hosted) writeFileSync(new URL('manifest.local.json', directory), json);
 }
 const totals = [...details.keys()].map(key => manifest.artifacts[`details-${key}`]).reduce((sums, chunk) => ({
     chunks: sums.chunks + 1, records: sums.records + chunk.records,

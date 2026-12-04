@@ -1,10 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { localSql, readCsv, readJson, sha256, sourceDirectory, sqlJson } from './catalog-support.mjs';
+import { readCsv, readJson, sha256, sourceDirectory, sqlJson } from './catalog-support.mjs';
+import { parseOperator } from './catalog-operator.mjs';
 
-const mode = process.argv[2];
-if (process.argv.length !== 3 || !['--validate', '--apply-local'].includes(mode)) {
-    throw Error('Usage: node scripts/import-airport-catalog.mjs --validate | --apply-local');
-}
+const operator = parseOperator("import", process.argv.slice(2));
 
 const manifest = readJson(new URL('manifest.json', sourceDirectory));
 function source(name, columns) {
@@ -92,18 +90,26 @@ const routes = Object.entries(readJson(new URL('../public/data/routes.json', imp
         origin: endpoint(origin), destination: endpoint(destination), display_order: index + 1
     }));
 });
-console.log(JSON.stringify({
+const inventory = {
     revision: manifest.revision, airports: airports.length, countries: countries.size, regions: regions.size,
     withIata: activeCodes.size, withoutIata: airports.length - activeCodes.size,
-    scheduledService: airports.filter(row => row.scheduled_service).length, types, sampleConnections: routes.length
-}));
+    scheduledService: airports.filter(row => row.scheduled_service).length,
+    closed: airports.filter(row => row.operational_status === 'closed').length,
+    types, sampleConnections: routes.length
+};
+if (operator.hosted && (inventory.revision !== '4834fe2a5dc1479597361b42f1855ba458c4c80c'
+    || inventory.airports !== 86436 || inventory.closed !== 13712 || inventory.withoutIata !== 77382
+    || inventory.scheduledService !== 4338 || inventory.sampleConnections !== 66)) {
+    throw Error('The input does not match the approved hosted import inventory.');
+}
+console.log(JSON.stringify(inventory));
 
-if (mode === '--apply-local') {
+if (operator.mode !== '--validate') {
     const columns = Object.keys(airports[0]);
     const assignments = columns.filter(name => name !== 'source_airport_id')
         .map(name => `${name} = excluded.${name}`).join(', ');
     const tuple = alias => columns.map(name => `${alias}.${name}`).join(', ');
-    console.log(localSql(`
+    console.log(operator.sql(`
         begin;
         lock table public.airports, public.routes in share row exclusive mode;
         create temporary table incoming_airports on commit drop as
@@ -142,6 +148,26 @@ if (mode === '--apply-local') {
           end if;
         end
         $body$;
+        ${operator.hosted ? `
+        do $verify_inventory$
+        begin
+          if not exists (
+            select 1 from public.airports
+            having count(*) = ${inventory.airports}
+              and count(*) filter (where catalog_active) = ${inventory.airports}
+              and count(*) filter (where operational_status <> 'closed') = ${inventory.airports - inventory.closed}
+              and count(*) filter (where operational_status = 'closed') = ${inventory.closed}
+              and count(*) filter (where iata_code is null) = ${inventory.withoutIata}
+              and count(*) filter (where scheduled_service) = ${inventory.scheduledService}
+          ) or (select count(*) from public.routes) <> ${inventory.sampleConnections}
+            or exists (
+              select * from public.routes except select * from incoming_routes
+            ) then
+            raise exception 'Hosted catalog inventory differs from the approved import';
+          end if;
+        end
+        $verify_inventory$;
+        ` : ''}
         commit;
     `).trim());
 }

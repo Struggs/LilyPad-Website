@@ -35,29 +35,10 @@ Build an offline directed graph keyed by stable airport IDs once permitted conne
 
 Begin with direct-match lookup and bounded Dijkstra over nonnegative costs for connections. Use a hop cap and allow multiple distinct paths via a bounded k-shortest-path method. Treat alternate airports as optional virtual start/end edges with explicit ground transfer cost. An admissible A* heuristic can help later if the cost model has a proven lower bound. Rank optional stopovers separately, account for travel time and constraints, and require explicit user interest. For LAX to ATL, a graph can offer evidence-backed direct and connecting ideas while itinerary legs continue using portable source references and stable leg IDs. Future live provider APIs would be server-side behind provider-specific adapters, use private credentials, and display current schedule, price, and booking terms only for a returned offer. KAYAK, Expedia and other affiliates require separate program approval, usage rights and attribution review. No affiliate workflow is needed for geographic discovery.
 
-## Preview delivery
+## Catalog delivery
 
-The development Preview uses a local prebuilt Vercel deployment. The external export stays outside Git, and the Vite build emits only the pinned hosted manifest and its allowlisted artifacts. Avoid a source-only Git deployment for this initial preview because the controlled release directory is available only to the operator. The build generates a revalidated release pointer and stable content-hashed paths. The browser pins the manifest for its session and rejects mismatched hashes or namespaces. Use the release-specific Vercel URL during tests so long-lived sessions keep access to their original artifact paths.
+Vite serves the verified public catalog from `public/data/`. The build verifies the release pointer, hosted namespace, versioned manifest and artifact hashes. The browser pins the manifest for its session and checks each artifact it loads. Use the commit-specific Vercel URL to test a release without changing the files available to an existing session.
 
-The existing legacy CSV remains the fallback. Preview users can use `?catalog=legacy` to select it explicitly. The hosted adapter uses portable source IDs to resolve saved airports. For an old code it lazily loads the already-distributed historical CSV, checks its SHA-256, requires an unambiguous original code, and verifies the matching hosted source ID, name or source identifier, country and coordinate proximity. It preserves unresolved references including WFR and WSI. The private crosswalk is excluded.
+The legacy CSV remains available through `?catalog=legacy`. When resolving an older saved airport code, the hosted adapter loads the historical CSV only when needed, checks its hash, and verifies the original reference against the matching hosted airport. Unresolved references are preserved, including WFR and WSI. The private crosswalk stays outside the public build.
 
-For local verification with the existing exported catalog:
-
-```powershell
-$env:LILYPAD_HOSTED_CATALOG_DIR = Join-Path $env:LOCALAPPDATA 'LilyPadOperator/hosted-catalog'
-npm run build -- --mode catalog-preview --outDir dist/hosted-preview
-node scripts/test-hosted-catalog-preview.mjs
-npm run dev -- --mode catalog-preview --host 127.0.0.1 --port 5175
-```
-
-After explicit publication approval, use the existing Vercel CLI and linked Lily Pad project from `development`. Review the linked project and Preview environment before invoking:
-
-```powershell
-vercel pull --environment=preview --git-branch=development
-$env:LILYPAD_HOSTED_CATALOG_DIR = Join-Path $env:LOCALAPPDATA 'LilyPadOperator/hosted-catalog'
-$env:LILYPAD_CATALOG_PREVIEW = '1'
-$env:VERCEL_ENV = 'preview'
-vercel build --target=preview
-```
-
-Inspect `.vercel/output/static/data/catalog-release.json`, check the approved release ID and namespace, and verify the 174 versioned files and absence of local catalogs, private crosswalks and operator credentials. Then publish the prebuilt output to Preview with `vercel deploy --prebuilt --target=preview --archive=tgz`. Verify the returned release-specific URL, response CSP, revalidated pointer and immutable artifact headers, Worker startup, search, cluster and saved trip behavior. If needed, use the prior Preview deployment or explicit legacy mode. Keep production promotion under separate approval. These Vercel commands remain pending publication approval. [Vercel pull](https://vercel.com/docs/cli/pull), [build](https://vercel.com/docs/cli/build), [prebuilt deploy](https://vercel.com/docs/cli/deploy).
+See the [development and deployment workflow](../README.md#deployment) and [catalog refresh runbook](hosted-catalog-operator.md#refresh-the-public-catalog).

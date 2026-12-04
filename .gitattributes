@@ -1,0 +1,3 @@
+# The manifest hashes cover exact bytes, including line endings.
+/public/data/catalog-release.json -text
+/public/data/hosted-catalog/*.json -text

@@ -37,4 +37,10 @@ Verify counts, the 66 sample edges, and stable IDs before exporting. An authoriz
 node scripts/export-public-catalog.mjs --write-hosted --project-ref kaygdwqsbsirhuhppblk
 ```
 
-The exporter does not publish anything. Accept only the hosted namespace and the exact validated release in a separately approved Preview publication step. Local catalogs and private crosswalks stay out of Vercel builds. The legacy loader remains the production entry point until that change is approved.
+## Refresh the public catalog
+
+Run the authorized hosted export above into a fresh private directory. A refresh of an already populated database only needs the export. The exporter does not publish anything.
+
+1. Review the new manifest and confirm the hosted namespace shown above. Copy the versioned manifest and the exact files listed in its `artifacts` entries to `public/data/hosted-catalog/`. Replace the previous release files there and copy the versioned manifest byte-for-byte to `public/data/catalog-release.json`. Keep local fixtures, private crosswalks, credentials and backups outside `public/` and Git.
+2. Run `npm run build` and `node scripts/test-hosted-catalog-preview.mjs`. The build checks the namespace, release ID, manifest bytes, file allowlist, artifact hashes and map priorities.
+3. Commit the pointer and versioned files together. Follow the [GitHub deployment workflow](../README.md#deployment) to verify the `development` Preview before an approved merge into `main`.

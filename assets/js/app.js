@@ -1175,11 +1175,10 @@ function bindEvents() {
 async function start() {
     try {
         const query = new URLSearchParams(window.location.search);
-        const useHostedCatalog = import.meta.env.LILYPAD_HOSTED_PREVIEW === true && query.get("catalog") !== "legacy";
-        const useLocalCatalog = import.meta.env.LILYPAD_HOSTED_PREVIEW !== true && import.meta.env.DEV
+        const useCatalog = query.get("catalog") !== "legacy";
+        const useLocalCatalog = useCatalog && import.meta.env.DEV
             && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname)
             && query.get("local-catalog") === "1";
-        const useCatalog = useHostedCatalog || useLocalCatalog;
         let catalogLoadFailed = false;
         const globe = createGlobe(
             elements.globe,
@@ -1212,7 +1211,7 @@ async function start() {
                     import("./local-catalog.mjs"), import("./globe-camera.mjs"), import("./airport-lod.mjs"),
                     import("./airport-cluster-picker.mjs")
                 ]);
-                const catalog = await (useHostedCatalog ? openHostedCatalog() : openLocalCatalog());
+                const catalog = await (useLocalCatalog ? openLocalCatalog() : openHostedCatalog());
                 const camera = createGlobeCamera(globe, elements.globe);
                 const picker = createAirportClusterPicker(catalog, camera, chooseAirport,
                     elements.globe.parentElement.querySelector(".globe-controls"), []);

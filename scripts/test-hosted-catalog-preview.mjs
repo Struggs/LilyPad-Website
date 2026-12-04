@@ -5,7 +5,7 @@ import { HOSTED_CATALOG_BASE, HOSTED_CATALOG_POINTER, HOSTED_NAMESPACE, LOCAL_NA
 import { openHostedCatalog } from "../assets/js/local-catalog.mjs";
 import { airportVisibilityModes, buildAirportGrid, filterAirportGrid, markerLimits, startAirportLod, visibleAirportMarkers } from "../assets/js/airport-lod.mjs";
 
-const root = new URL("../dist/hosted-preview/", import.meta.url);
+const root = new URL("../dist/", import.meta.url);
 const read = pathname => readFileSync(new URL(pathname.slice(1), root));
 const manifest = JSON.parse(read(HOSTED_CATALOG_POINTER));
 const requests = [];

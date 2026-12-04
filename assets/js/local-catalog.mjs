@@ -1,4 +1,5 @@
-import { CATALOG_SCHEMA_VERSION, LOCAL_NAMESPACE, detailChunkKey, releaseIdentity } from "./catalog-format.mjs";
+import { CATALOG_SCHEMA_VERSION, LOCAL_NAMESPACE, HOSTED_NAMESPACE, HOSTED_CATALOG_BASE,
+    HOSTED_CATALOG_POINTER, detailChunkKey, facilityPriorities, releaseIdentity, scheduledPriorityBoost } from "./catalog-format.mjs";
 import { indexAirportSearch } from "./catalog-search.mjs";
 
 const base = "/data/catalog-build/";
@@ -8,14 +9,26 @@ const legacyHash = "4d8e74e53d78bd84107adb5fa14be271f6de920072f20d4779cbbace8b1f
 const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
     byte => byte.toString(16).padStart(2, "0")).join("");
 
-export async function openLocalCatalog(fetcher = fetch) {
+export function openLocalCatalog(fetcher = fetch) {
+    return openCatalog(fetcher, base, base + "manifest.local.json", LOCAL_NAMESPACE);
+}
+
+async function legacyCandidates() {
+    return (await import("./airports.js")).loadLegacyIdentityCandidates();
+}
+
+export function openHostedCatalog(fetcher = fetch, loadLegacyCandidates = legacyCandidates) {
+    return openCatalog(fetcher, HOSTED_CATALOG_BASE, HOSTED_CATALOG_POINTER, HOSTED_NAMESPACE, loadLegacyCandidates);
+}
+
+async function openCatalog(fetcher, artifactBase, pointer, namespace, loadLegacyCandidates) {
     async function response(file, options) {
-        const result = await fetcher(base + file, { ...options, redirect: "error" });
+        const result = await fetcher(file, { ...options, redirect: "error" });
         if (!result.ok) throw Error(`Catalog request failed (${result.status}).`);
         return result;
     }
-    const manifest = await (await response("manifest.local.json", { cache: "no-store" })).json();
-    if (manifest.schemaVersion !== CATALOG_SCHEMA_VERSION || manifest.namespace !== LOCAL_NAMESPACE
+    const manifest = await (await response(pointer, { cache: "no-cache" })).json();
+    if (manifest.schemaVersion !== CATALOG_SCHEMA_VERSION || manifest.namespace !== namespace
         || !manifest.artifacts || !hashPattern.test(manifest.version)
         || await digest(new TextEncoder().encode(releaseIdentity(manifest))) !== manifest.version) {
         throw Error("Catalog namespace or release version does not match.");
@@ -33,7 +46,7 @@ export async function openLocalCatalog(fetcher = fetch) {
                 if (chunks.length >= 24) cache.delete(chunks[0]);
             }
             const pending = (async () => {
-                const bytes = await (await response(entry.file)).arrayBuffer();
+                const bytes = await (await response(artifactBase + entry.file)).arrayBuffer();
                 if (bytes.byteLength !== entry.rawBytes || await digest(bytes) !== entry.sha256) {
                     throw Error(`Catalog integrity check failed: ${name}.`);
                 }
@@ -49,9 +62,10 @@ export async function openLocalCatalog(fetcher = fetch) {
 
     const points = new Map((await artifact("map")).map(([id, lat, lng, type, score]) => [
         id, { id, lat: lat / 100000, lng: lng / 100000, type, score, namespace: manifest.namespace,
+            scheduledService: score === facilityPriorities[type] + scheduledPriorityBoost,
             release: manifest.version, code: "", name: "Airport" }
     ]));
-    let providerIndex, privateCrosswalk, searchEngine, searchRowsById, routes;
+    let providerIndex, legacyIndex, searchEngine, searchRowsById, routes;
     let disposeWorker = () => {};
     let disposed = false;
     const hydrated = new Map();
@@ -80,16 +94,28 @@ export async function openLocalCatalog(fetcher = fetch) {
     async function hydrate(reference) {
         if (!reference || references.has(reference)) return references.get(reference) ?? null;
         let portable = reference;
+        let historicalCandidate;
         if (/^legacy:[A-Z0-9]{3}$/.test(reference)) {
-            privateCrosswalk ??= response("legacy-airport-crosswalk.private.json").then(r => r.json()).catch(() => null);
-            const crosswalk = await privateCrosswalk;
-            portable = crosswalk?.legacySha256 === legacyHash ? crosswalk.mappings?.[reference.slice(7)] : null;
+            const code = reference.slice(7);
+            if (loadLegacyCandidates) {
+                legacyIndex ??= loadLegacyCandidates().catch(() => new Map());
+                historicalCandidate = (await legacyIndex).get(code);
+                portable = historicalCandidate?.reference;
+            } else {
+                legacyIndex ??= response(base + "legacy-airport-crosswalk.private.json").then(r => r.json()).catch(() => null);
+                const crosswalk = await legacyIndex;
+                portable = crosswalk?.legacySha256 === legacyHash ? crosswalk.mappings?.[code] : null;
+            }
         }
         if (!/^ourairports:[1-9]\d*$/.test(portable ?? "")) return null;
         providerIndex ??= artifact("provider").then(rows => new Map(rows));
         const id = (await providerIndex).get(portable.slice(12));
         const airport = await detail(id);
         if (airport?.reference !== portable) return null;
+        if (historicalCandidate && (historicalCandidate.country !== airport.country
+            || Math.abs(historicalCandidate.lat - airport.lat) >= 0.1
+            || Math.abs(historicalCandidate.lng - airport.lng) >= 0.1
+            || (historicalCandidate.sourceIdent !== airport.sourceIdent && historicalCandidate.name !== airport.name))) return null;
         hydrated.set(id, airport);
         references.set(airport.reference, airport);
         references.set(reference, airport);

@@ -16,8 +16,9 @@ export function indexOverlappingAirports(points) {
     return point => index.get(coordinateKey(point)) ?? [point];
 }
 
-export function createAirportClusterPicker(catalog, camera, chooseAirport, controls) {
-    const overlaps = indexOverlappingAirports(catalog.mapPoints());
+export function createAirportClusterPicker(catalog, camera, chooseAirport, controls, airports) {
+    const overlapIndexes = new WeakMap();
+    let overlaps = indexOverlappingAirports(airports);
     const dialog = document.createElement("dialog");
     dialog.className = "airport-cluster-picker";
     const heading = document.createElement("h2");
@@ -94,6 +95,12 @@ export function createAirportClusterPicker(catalog, camera, chooseAirport, contr
     });
     return {
         select,
+        setAirports(airports) {
+            revision++;
+            dialog.close();
+            if (!overlapIndexes.has(airports)) overlapIndexes.set(airports, indexOverlappingAirports(airports));
+            overlaps = overlapIndexes.get(airports);
+        },
         update(points) {
             clusters = points.filter(point => point.clusterCount);
             browse.disabled = !clusters.length;

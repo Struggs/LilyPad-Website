@@ -76,21 +76,8 @@ function normalizeAirport(row, columns, isHistoricalSnapshot) {
 }
 
 export async function loadAirports(url) {
-    const response = await fetch(url, { credentials: "same-origin" });
-    if (!response.ok) throw new Error(`Airport database returned HTTP ${response.status}.`);
-
-    const bytes = await response.arrayBuffer();
-    const digest = globalThis.crypto?.subtle && await crypto.subtle.digest("SHA-256", bytes);
-    const hash = digest && Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-    const isHistoricalSnapshot = hash === LEGACY_CSV_HASH;
-    const rows = parseCsv(new TextDecoder().decode(bytes));
-    const headers = rows.shift();
-    if (!headers) throw new Error("Airport database is empty.");
-
-    const columns = Object.fromEntries(headers.map((name, index) => [name, index]));
-    const missing = REQUIRED_COLUMNS.filter(name => columns[name] === undefined);
-    if (missing.length) throw new Error(`Airport database is missing: ${missing.join(", ")}.`);
-
+    const { rows, isHistoricalSnapshot } = await readAirportCsv(url);
+    const columns = csvColumns(rows);
     const deduplicated = new Map();
     for (const row of rows) {
         const airport = normalizeAirport(row, columns, isHistoricalSnapshot);
@@ -106,4 +93,42 @@ export async function loadAirports(url) {
             legacyCodes: isHistoricalSnapshot ? deduplicated : null
         })
     };
+}
+
+async function readAirportCsv(url) {
+    const response = await fetch(url, { credentials: "same-origin" });
+    if (!response.ok) throw new Error(`Airport database returned HTTP ${response.status}.`);
+
+    const bytes = await response.arrayBuffer();
+    const digest = globalThis.crypto?.subtle && await crypto.subtle.digest("SHA-256", bytes);
+    const hash = digest && Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    const isHistoricalSnapshot = hash === LEGACY_CSV_HASH;
+    return { rows: parseCsv(new TextDecoder().decode(bytes)), isHistoricalSnapshot };
+}
+
+function csvColumns(rows) {
+    const headers = rows.shift();
+    if (!headers) throw new Error("Airport database is empty.");
+
+    const columns = Object.fromEntries(headers.map((name, index) => [name, index]));
+    const missing = REQUIRED_COLUMNS.filter(name => columns[name] === undefined);
+    if (missing.length) throw new Error(`Airport database is missing: ${missing.join(", ")}.`);
+
+    return columns;
+}
+
+export async function loadLegacyIdentityCandidates() {
+    const { rows, isHistoricalSnapshot } = await readAirportCsv("/data/world-airports.csv");
+    if (!isHistoricalSnapshot) return new Map();
+    const columns = csvColumns(rows);
+    const candidates = new Map();
+    for (const row of rows) {
+        const code = row[columns.iata_code]?.trim();
+        if (!validCode(code)) continue;
+        const airport = normalizeAirport(row, columns, true);
+        candidates.set(code, candidates.has(code) || !airport ? null : {
+            ...airport, sourceIdent: row[columns.ident]?.trim()
+        });
+    }
+    return candidates;
 }

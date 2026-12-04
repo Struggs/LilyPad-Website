@@ -1,6 +1,7 @@
 const radians = Math.PI / 180;
 const cellSize = 5;
 export const markerLimits = [60, 150, 300];
+export const airportVisibilityModes = ["popular", "commercial", "all"];
 
 function unit(lat, lng) {
     const cos = Math.cos(lat * radians);
@@ -94,24 +95,53 @@ export function visibleAirportMarkers(grid, camera, level, project) {
     return markers;
 }
 
+export function filterAirportGrid(grid, mode) {
+    if (mode === "all") return grid;
+    if (!airportVisibilityModes.includes(mode)) throw Error("Unknown airport visibility mode.");
+    return grid.flatMap(cell => {
+        const scheduled = cell.points.filter(({ airport }) => airport.scheduledService);
+        let points = scheduled;
+        if (mode === "popular") {
+            const major = scheduled.filter(({ airport }) =>
+                airport.type === "large_airport" || airport.type === "medium_airport");
+            // Keep one scheduled facility in cells with no larger scheduled airport.
+            points = major.length ? major : scheduled.slice(0, 1);
+        }
+        return points.length ? [{ ...cell, points }] : [];
+    });
+}
+
 export function clusterFocusAltitude(level, altitude) {
     return altitude <= 0.46 ? null : Math.max(0.45, Math.min(altitude - 0.08, [1.05, 0.58, 0.45][level]));
 }
 
-export function startAirportLod(camera, airports, render) {
+export function startAirportLod(camera, airports, render, initialMode = "all") {
     const grid = buildAirportGrid(airports);
+    const grids = new Map([["all", grid]]);
+    const modeAirports = new Map();
+    let mode = initialMode;
+    function modeGrid() {
+        if (!grids.has(mode)) grids.set(mode, filterAirportGrid(grid, mode));
+        return grids.get(mode);
+    }
+    function visibleAirports() {
+        if (!modeAirports.has(mode)) {
+            modeAirports.set(mode, modeGrid().flatMap(cell => cell.points.map(({ airport }) => airport)));
+        }
+        return modeAirports.get(mode);
+    }
     let level, timer, previous = "", generation = 0, lastRotation = 0;
     function update(request) {
         if (request !== generation) return;
         const view = camera.read();
         level = airportLevel(view.altitude, level);
         const start = performance.now();
-        const points = visibleAirportMarkers(grid, view, level, camera.projector(view));
+        const points = visibleAirportMarkers(modeGrid(), view, level, camera.projector(view));
         // Keep a bounded set of entries available to local DevTools.
         if (performance.getEntriesByName("lily-pad:lod-selection").length >= 120) {
             performance.clearMeasures("lily-pad:lod-selection");
         }
-        performance.measure("lily-pad:lod-selection", { start, detail: { level, markers: points.length } });
+        performance.measure("lily-pad:lod-selection", { start, detail: { level, mode, markers: points.length } });
         const signature = `${level}|${points.map(point =>
             point.members ? `${point.id}:${point.members.map(member => member.id).join(",")}` : point.id
         ).join("|")}`;
@@ -129,5 +159,15 @@ export function startAirportLod(camera, airports, render) {
         else timer = setTimeout(() => update(request), 200);
     });
     update(generation);
-    return () => { generation++; clearTimeout(timer); unsubscribe(); };
+    return {
+        setMode(next) {
+            if (mode === next || !airportVisibilityModes.includes(next)) return null;
+            mode = next;
+            clearTimeout(timer);
+            update(++generation);
+            return visibleAirports();
+        },
+        visibleAirports,
+        dispose() { generation++; clearTimeout(timer); unsubscribe(); }
+    };
 }

@@ -85,7 +85,7 @@ assert.equal(renders.length, 1);
 for (const sample of fixtures.slice(1)) { view = sample; listener(view); }
 await new Promise(resolve => setTimeout(resolve, 240));
 assert.equal(renders.length, 2, "Only the final rapid camera state should render");
-stop();
+stop.dispose();
 assert.equal(listener, null);
 const beforeRestart = renders.length;
 const stopAgain = startAirportLod({
@@ -93,7 +93,7 @@ const stopAgain = startAirportLod({
     subscribe(fn) { listener = fn; return () => { listener = null; }; }
 }, airports, markers => renders.push(markers));
 listener(view);
-stopAgain();
+stopAgain.dispose();
 await new Promise(resolve => setTimeout(resolve, 220));
 assert.equal(renders.length, beforeRestart + 1, "A disposed subscription must not render its scheduled update");
 assert.equal(listener, null);

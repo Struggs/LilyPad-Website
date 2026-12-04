@@ -1174,9 +1174,13 @@ function bindEvents() {
 
 async function start() {
     try {
-        const useLocalCatalog = import.meta.env.DEV
+        const query = new URLSearchParams(window.location.search);
+        const useHostedCatalog = import.meta.env.LILYPAD_HOSTED_PREVIEW === true && query.get("catalog") !== "legacy";
+        const useLocalCatalog = import.meta.env.LILYPAD_HOSTED_PREVIEW !== true && import.meta.env.DEV
             && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname)
-            && new URLSearchParams(window.location.search).get("local-catalog") === "1";
+            && query.get("local-catalog") === "1";
+        const useCatalog = useHostedCatalog || useLocalCatalog;
+        let catalogLoadFailed = false;
         const globe = createGlobe(
             elements.globe,
             airportPoint => {
@@ -1193,7 +1197,7 @@ async function start() {
                     );
                 }
             },
-            useLocalCatalog
+            useCatalog
         );
 
         applyGlobeTheme(
@@ -1202,23 +1206,33 @@ async function start() {
 
         bindEvents();
 
-        if (useLocalCatalog) {
+        if (useCatalog) {
             try {
-                const [{ openLocalCatalog }, { createGlobeCamera }, { startAirportLod }, { createAirportClusterPicker }] = await Promise.all([
+                const [{ openLocalCatalog, openHostedCatalog }, { createGlobeCamera }, { startAirportLod }, { createAirportClusterPicker }] = await Promise.all([
                     import("./local-catalog.mjs"), import("./globe-camera.mjs"), import("./airport-lod.mjs"),
                     import("./airport-cluster-picker.mjs")
                 ]);
-                const catalog = await openLocalCatalog();
+                const catalog = await (useHostedCatalog ? openHostedCatalog() : openLocalCatalog());
                 const camera = createGlobeCamera(globe, elements.globe);
                 const picker = createAirportClusterPicker(catalog, camera, chooseAirport,
-                    elements.globe.parentElement.querySelector(".globe-controls"));
-                const stopLod = startAirportLod(camera, catalog.mapPoints(), (points, level) => {
+                    elements.globe.parentElement.querySelector(".globe-controls"), []);
+                const mode = document.getElementById("airport-visibility");
+                mode.value = "popular";
+                const lod = startAirportLod(camera, catalog.mapPoints(), (points, level) => {
                     renderCatalogBackground(points);
                     picker.update(points);
                     elements.globe.setAttribute("aria-label", `Interactive airport globe, detail level ${level}, ${points.length} background markers`);
-                });
+                }, mode.value);
+                picker.setAirports(lod.visibleAirports());
+                const changeVisibility = () => {
+                    const eligible = lod.setMode(mode.value);
+                    if (eligible) picker.setAirports(eligible);
+                };
+                mode.addEventListener("change", changeVisibility);
+                mode.parentElement.hidden = false;
                 if (import.meta.hot) import.meta.hot.dispose(() => {
-                    stopLod();
+                    mode.removeEventListener("change", changeVisibility);
+                    lod.dispose();
                     picker.dispose();
                     catalog.dispose();
                 });
@@ -1234,7 +1248,8 @@ async function start() {
                     .then(updateItinerary);
                 return;
             } catch {
-                setStatus(elements.status, "Local catalog unavailable. Loading the existing explorer.");
+                catalogLoadFailed = true;
+                setStatus(elements.status, "Airport catalog unavailable. Loading the legacy explorer.");
             }
         }
 
@@ -1263,6 +1278,7 @@ async function start() {
         updateItinerary();
 
         showStartupAirports();
+        if (catalogLoadFailed) setStatus(elements.status, "Airport catalog unavailable. Using the legacy explorer.");
 
         elements.searchInput.value =
             "";

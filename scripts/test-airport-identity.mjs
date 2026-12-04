@@ -104,6 +104,45 @@ assert.equal(unavailable.load().legs.length, 0);
 unavailable.update(state => ({ ...state, start: "ourairports:101" }));
 assert.equal(unavailable.hasUnsavedChanges, true);
 assert.equal(unavailable.load().start, "ourairports:101");
+
+{
+    class Element {
+        children = [];
+        listeners = {};
+        validity = { valid: true };
+        append(...children) { this.children.push(...children); }
+        replaceChildren() { this.children = []; }
+        setAttribute() {}
+        addEventListener(name, listener) { this.listeners[name] = listener; }
+    }
+    let dateInput;
+    const context = createContext({ document: { createElement(tag) {
+        const element = new Element();
+        if (tag === "input") dateInput = element;
+        return element;
+    } } });
+    const ui = new SourceTextModule(readFileSync(new URL("../assets/js/ui.js", import.meta.url), "utf8"), { context });
+    await ui.link(() => { throw Error("Unexpected UI import"); });
+    await ui.evaluate();
+    const airports = new Map([["A", { code: "LHR" }], ["B", { code: "JFK" }]]);
+    const changes = [];
+    const render = departureDate => ui.namespace.renderItinerary(new Element(),
+        [{ id: "leg1", origin: "A", destination: "B", departureDate }],
+        airports, () => {}, () => {}, (_index, id, value) => changes.push([id, value]), () => {}, "A");
+    render("");
+    dateInput.value = "0002-01-05";
+    dateInput.validity.valid = false;
+    dateInput.listeners.change();
+    assert.deepEqual(changes, [], "an intermediate native date must not persist or redraw");
+    dateInput.value = "2099-01-05";
+    dateInput.validity.valid = true;
+    dateInput.listeners.change();
+    render("2099-01-05");
+    dateInput.listeners.change();
+    dateInput.value = "";
+    dateInput.listeners.change();
+    assert.deepEqual(changes, [["leg1", "2099-01-05"], ["leg1", ""]]);
+}
 const full = first.adapter.createAirportStorage({
     getStorage: () => ({ getItem: () => null, setItem() { throw Error("Quota"); } })
 });

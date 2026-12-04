@@ -737,6 +737,27 @@ h1 span {
     display: block;
 }
 
+.airport-visibility {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 1;
+    color: #172d40;
+    background: #fff;
+    border-radius: 10px;
+    padding: 6px 10px;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.airport-visibility select {
+    margin-inline-start: 4px;
+    max-width: 100%;
+    min-height: 32px;
+    color: inherit;
+    font: inherit;
+}
+
 .airport-cluster-picker {
     width: min(28rem, calc(100% - 2rem));
     max-height: min(70vh, 34rem);

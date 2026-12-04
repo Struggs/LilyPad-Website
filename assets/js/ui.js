@@ -651,6 +651,7 @@ container.append(
             previousDate > todayDate
                 ? previousDate
                 : todayDate;
+        dateInput.max = "9999-12-31";
 
         dateInput.setAttribute(
             "aria-label",
@@ -668,10 +669,13 @@ container.append(
         dateInput.addEventListener(
             "change",
             () => {
+                const value = dateInput.value;
+                // Native date controls report intermediate values while editing their segments.
+                if (!dateInput.validity.valid || value === (leg.departureDate || "")) return;
                 onDateChange(
                     index,
                     leg.id,
-                    dateInput.value
+                    value
                 );
             }
         );

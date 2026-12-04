@@ -8,8 +8,10 @@ import {
 
 import {
     loadRoutes,
+    resolveSampleRoutes,
     destinationsFor
 } from "./routes.js";
+import { airportStorage } from "./airport-storage.js";
 
 import {
     createGlobe,
@@ -202,6 +204,8 @@ const state = {
     airportsByCode:
         new Map(),
 
+    resolver: null,
+
     routes:
         new Map(),
 
@@ -226,7 +230,6 @@ const state = {
 // ITINERARY DRAWER STATE
 // ========================================
 
-let itineraryCloseTimer = null;
 
 
 // ========================================
@@ -247,10 +250,11 @@ function itineraryReturnsToOrigin() {
             state.itinerary.length - 1
         ];
 
-    return (
-        firstLeg.origin ===
-        finalLeg.destination
-    );
+    return state.resolver.same(firstLeg.origin, finalLeg.destination);
+}
+
+function endpointLabel(reference) {
+    return state.resolver?.get(reference)?.code ?? reference.replace(/^legacy:/, "");
 }
 
 
@@ -277,33 +281,11 @@ function setItineraryDrawerOpen(
             : "›";
 }
 
-function openItineraryDrawer(
-    autoClose = false
-) {
-    window.clearTimeout(
-        itineraryCloseTimer
-    );
-
+function openItineraryDrawer() {
     setItineraryDrawerOpen(true);
-
-    if (autoClose) {
-        itineraryCloseTimer =
-            window.setTimeout(
-                () => {
-                    setItineraryDrawerOpen(
-                        false
-                    );
-                },
-                3200
-            );
-    }
 }
 
 function closeItineraryDrawer() {
-    window.clearTimeout(
-        itineraryCloseTimer
-    );
-
     setItineraryDrawerOpen(false);
 }
 
@@ -350,7 +332,7 @@ function updateCurrentStopButtons() {
         getItineraryEnd();
 
     const alreadyCurrentStop =
-        itineraryEnd === airport.code;
+        state.resolver.same(itineraryEnd, airport.reference);
 
     elements.saveCurrentAirport.disabled =
         alreadyCurrentStop;
@@ -389,7 +371,8 @@ function handleSaveCurrentAirport() {
 
     const result =
         saveCurrentAirport(
-            state.selected
+            state.selected,
+            state.resolver.same
         );
 
     state.itinerary =
@@ -401,7 +384,7 @@ function handleSaveCurrentAirport() {
     updateItinerary();
     updateCurrentStopButtons();
 
-    openItineraryDrawer(false);
+    openItineraryDrawer();
 
     if (!result.added) {
         setStatus(
@@ -428,7 +411,7 @@ function handleSaveCurrentAirport() {
 
     setStatus(
         elements.status,
-        `${addedLeg.origin} to ${addedLeg.destination} added to your itinerary.`
+        `${endpointLabel(addedLeg.origin)} to ${endpointLabel(addedLeg.destination)} added to your itinerary.`
     );
 }
 
@@ -444,7 +427,7 @@ function updateItinerary() {
     renderItinerary(
     elements.itineraryList,
     state.itinerary,
-    state.airportsByCode,
+    state.resolver,
     handleRemoveLeg,
     handleBookLeg,
     handleLegDateChange,
@@ -452,12 +435,19 @@ function updateItinerary() {
     state.itineraryStart
 );
 
+    if (airportStorage.hasUnsavedChanges) {
+        const warning = document.createElement("p");
+        warning.setAttribute("role", "status");
+        warning.textContent = "Browser storage is unavailable. Changes may be lost when you reload.";
+        elements.itineraryList.append(warning);
+    }
+
     const closedTrip =
         itineraryReturnsToOrigin();
 
     renderSavedLegs(
         state.itinerary,
-        state.airportsByCode,
+        state.resolver,
         closedTrip
     );
 
@@ -501,7 +491,7 @@ function handleSaveLeg(
         a new route is saved.
     */
 
-    openItineraryDrawer(false);
+    openItineraryDrawer();
 
     setStatus(
         elements.status,
@@ -509,15 +499,9 @@ function handleSaveLeg(
     );
 }
 
-function handleRemoveLeg(
-    originCode,
-    destinationCode
-) {
+function handleRemoveLeg(legId) {
     state.itinerary =
-        removeLeg(
-            originCode,
-            destinationCode
-        );
+        removeLeg(legId);
 
     state.itineraryStart =
     loadItineraryStart();
@@ -527,20 +511,21 @@ function handleRemoveLeg(
 
     setStatus(
         elements.status,
-        `${originCode} to ${destinationCode} removed from your itinerary.`
+        "Flight removed from your itinerary."
     );
 }
 
 function handleLegDateChange(
     legIndex,
-    originCode,
-    destinationCode,
+    legId,
     departureDate
 ) {
+    const changedLeg = state.itinerary[legIndex];
+    const originCode = endpointLabel(changedLeg.origin);
+    const destinationCode = endpointLabel(changedLeg.destination);
     state.itinerary =
         updateLegDate(
-            originCode,
-            destinationCode,
+            legId,
             departureDate
         );
 
@@ -582,8 +567,7 @@ function handleLegDateChange(
         ) {
             state.itinerary =
                 updateLegDate(
-                    leg.origin,
-                    leg.destination,
+                    leg.id,
                     ""
                 );
 
@@ -663,27 +647,28 @@ function handleBookAllFlights() {
             state.itinerary[index];
 
         if (
-            previousLeg.destination !==
-            currentLeg.origin
+            !state.resolver.same(previousLeg.destination, currentLeg.origin)
         ) {
             setStatus(
                 elements.status,
-                `Flight ${index + 1} starts at ${currentLeg.origin}, but flight ${index} ends at ${previousLeg.destination}.`
+                `Flight ${index + 1} starts at ${endpointLabel(currentLeg.origin)}, but flight ${index} ends at ${endpointLabel(previousLeg.destination)}.`
             );
 
             return;
         }
     }
 
-    const flightGroups =
-        groupItineraryForGoogle(
-            state.itinerary
-        );
-
-    console.log(
-        "Flight Groups:",
-        flightGroups
-    );
+    const bookingLegs = state.itinerary.map(leg => ({
+        ...leg,
+        origin: bookingCode(state.resolver.get(leg.origin)),
+        destination: bookingCode(state.resolver.get(leg.destination))
+    }));
+    const incompatible = bookingLegs.findIndex(leg => !leg.origin || !leg.destination);
+    if (incompatible !== -1) {
+        setStatus(elements.status, `Flight ${incompatible + 1} has an airport that cannot be used with Google Flights.`);
+        return;
+    }
+    const flightGroups = groupItineraryForGoogle(bookingLegs);
 
     let googleFlightsUrls;
 
@@ -695,15 +680,6 @@ function handleBookAllFlights() {
                 );
             });
 
-        console.log(
-            "Google URLs:",
-            googleFlightsUrls
-        );
-
-        console.log(
-            "URL Count:",
-            googleFlightsUrls.length
-        );
     } catch (error) {
         console.error(
             "Could not create Google Flights URLs:",
@@ -778,12 +754,20 @@ function handleBookAllFlights() {
     );
 }
 
-function handleBookLeg(
-    origin,
-    destination
-) {
+function bookingCode(airport) {
+    return airport && airport.active !== false && airport.operationalStatus !== "closed"
+        && airport.type !== "closed" && /^[A-Z]{3}$/.test(airport.code) ? airport.code : null;
+}
+
+function handleBookLeg(origin, destination) {
+    const from = bookingCode(origin);
+    const to = bookingCode(destination);
+    if (!from || !to) {
+        setStatus(elements.status, "This flight has an airport that cannot be used with Google Flights.");
+        return;
+    }
     const query =
-        `${origin.code} to ${destination.code} flights`;
+        `${from} to ${to} flights`;
 
     const bookingUrl =
         `https://www.google.com/travel/flights?q=${encodeURIComponent(query)}`;
@@ -887,11 +871,12 @@ function selectAirport(
     if (!airport) {
         return;
     }
+    const displayCode = airport.code || airport.icao || airport.sourceIdent;
 
     if (
         addToHistory &&
         state.selected &&
-        state.selected.code !== airport.code
+        state.selected.id !== airport.id
     ) {
         state.navigationHistory.push(
             state.selected
@@ -912,12 +897,11 @@ function selectAirport(
     const destinations =
         destinationsFor(
             airport,
-            state.routes,
-            state.airportsByCode
+            state.routes
         );
 
     elements.searchInput.value =
-        `${airport.city || airport.name} (${airport.code})`;
+        `${airport.city || airport.name}${displayCode ? ` (${displayCode})` : ""}`;
 
     elements.searchInput.setAttribute(
         "aria-expanded",
@@ -935,10 +919,12 @@ function selectAirport(
     );
 
     elements.routePanelTitle.textContent =
-        `Direct Flights From ${airport.code}`;
+        `Sample Connections From ${displayCode || airport.name}`;
 
     elements.routePanelDescription.textContent =
-        `Continue exploring from ${airport.city || airport.name}.`;
+        airport.active === false || airport.operationalStatus === "closed"
+            ? "Historical facility. Commercial flight search is unavailable."
+            : `Continue exploring from ${airport.city || airport.name}.`;
 
     renderRouteCards(
         elements.routeCards,
@@ -976,27 +962,25 @@ function selectAirport(
 // SEARCH
 // ========================================
 
-function search() {
+function renderResults(results) {
+    elements.searchInput.setAttribute("aria-expanded", results.length ? "true" : "false");
+    renderSearchResults(elements.searchResults, results, chooseAirport);
+    return results;
+}
+
+function chooseAirport(airport) {
+    return selectAirport(airport);
+}
+
+function search(selectFirst = false) {
     const results =
         findAirports(
             state.airports,
             elements.searchInput.value
         );
 
-    elements.searchInput.setAttribute(
-        "aria-expanded",
-        results.length
-            ? "true"
-            : "false"
-    );
-
-    renderSearchResults(
-        elements.searchResults,
-        results,
-        airport =>
-            selectAirport(airport)
-    );
-
+    renderResults(results);
+    if (selectFirst && results.length) chooseAirport(results[0]);
     return results;
 }
 
@@ -1048,12 +1032,7 @@ function bindEvents() {
             if (event.key === "Enter") {
                 event.preventDefault();
 
-                const [first] =
-                    search();
-
-                if (first) {
-                    selectAirport(first);
-                }
+                search(true);
             }
 
             if (event.key === "Escape") {
@@ -1072,40 +1051,13 @@ function bindEvents() {
     elements.searchButton.addEventListener(
         "click",
         () => {
-            const [first] =
-                search();
-
-            if (first) {
-                selectAirport(first);
-            }
+            search(true);
         }
     );
 
     elements.itineraryToggle.addEventListener(
         "click",
         toggleItineraryDrawer
-    );
-
-    /*
-        Hovering the drawer opens it.
-        Moving the pointer away closes it.
-    */
-
-    elements.itineraryDrawer.addEventListener(
-    "mouseenter",
-    () => {
-        window.clearTimeout(
-            itineraryCloseTimer
-        );
-
-        openItineraryDrawer(false);
-    }
-);
-
-
-    elements.itineraryDrawer.addEventListener(
-        "mouseleave",
-        closeItineraryDrawer
     );
 
     elements.back.addEventListener(
@@ -1177,12 +1129,10 @@ async function start() {
             elements.globe,
             airportPoint => {
                 const fullAirport =
-                    state.airportsByCode.get(
-                        airportPoint.code
-                    );
+                    state.resolver?.byIdentity(airportPoint);
 
                 if (fullAirport) {
-                    selectAirport(
+                    chooseAirport(
                         fullAirport
                     );
                 }
@@ -1214,8 +1164,8 @@ async function start() {
         state.airportsByCode =
             airportData.byCode;
 
-        state.routes =
-            routes;
+        state.resolver = airportData.resolver;
+        state.routes = resolveSampleRoutes(routes, state.airportsByCode);
 
         updateItinerary();
 

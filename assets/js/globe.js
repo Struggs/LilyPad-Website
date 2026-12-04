@@ -116,7 +116,7 @@ export function renderStartupPoints(airports) {
         ...savedPoints
     ].forEach(point => {
         pointMap.set(
-            point.code,
+            point.id,
             point
         );
     });
@@ -209,7 +209,7 @@ function redrawGlobe() {
 
     if ( currentOrigin && !itineraryOnlyMode ) {
         points.set(
-            currentOrigin.code,
+            currentOrigin.id,
             {
                 ...currentOrigin,
                 size: 0.48,
@@ -224,7 +224,7 @@ function redrawGlobe() {
         of currentDestinations
     ) {
         points.set(
-            destination.code,
+            destination.id,
             {
                 ...destination,
                 size: 0.28,
@@ -237,7 +237,7 @@ function redrawGlobe() {
 
     for (const leg of savedLegs) {
         points.set(
-            leg.origin.code,
+            leg.origin.id,
             {
                 ...leg.origin,
                 size: 0.3,
@@ -246,7 +246,7 @@ function redrawGlobe() {
         );
 
         points.set(
-            leg.destination.code,
+            leg.destination.id,
             {
                 ...leg.destination,
                 size: 0.3,

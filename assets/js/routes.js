@@ -5,7 +5,13 @@ export async function loadRoutes(url) {
     return new Map(Object.entries(data));
 }
 
-export function destinationsFor(origin, routes, airportsByCode) {
-    const codes = routes.get(origin.code) || [];
-    return codes.map(code => airportsByCode.get(code)).filter(Boolean);
+export function resolveSampleRoutes(routes, airportsByCode) {
+    return new Map([...routes].flatMap(([code, destinations]) => {
+        const origin = airportsByCode.get(code);
+        return origin ? [[origin.id, destinations.map(code => airportsByCode.get(code)).filter(Boolean)]] : [];
+    }));
+}
+
+export function destinationsFor(origin, routes) {
+    return routes.get(origin.id) ?? [];
 }

@@ -277,8 +277,9 @@ export function renderItinerary(
         message.className =
             "empty-message";
 
-        message.textContent =
-            "Save a current airport to begin your journey.";
+        message.textContent = itineraryStartCode
+            ? `Saved start airport ${itineraryStartCode.replace(/^legacy:/, "")} could not be resolved.`
+            : "Save a current airport to begin your journey.";
 
         container.append(message);
 
@@ -383,7 +384,7 @@ export function renderItinerary(
             document.createElement("small");
 
         finishLabel.textContent =
-            endAirport.code === startAirport.code
+            endAirport.id === startAirport.id
                 ? "RETURN"
                 : "CURRENT END";
 
@@ -559,17 +560,19 @@ container.append(
     }
 
     itinerary.forEach((leg, index) => {
-        const origin =
+        const resolvedOrigin =
             airportsByCode.get(leg.origin);
 
-        const destination =
+        const resolvedDestination =
             airportsByCode.get(
                 leg.destination
             );
 
-        if (!origin || !destination) {
-            return;
-        }
+        const unresolved = reference => ({
+            code: reference.replace(/^legacy:/, ""), name: "Unresolved airport"
+        });
+        const origin = resolvedOrigin ?? unresolved(leg.origin);
+        const destination = resolvedDestination ?? unresolved(leg.destination);
 
         const item =
             document.createElement("article");
@@ -667,8 +670,7 @@ container.append(
             () => {
                 onDateChange(
                     index,
-                    origin.code,
-                    destination.code,
+                    leg.id,
                     dateInput.value
                 );
             }
@@ -716,6 +718,7 @@ container.append(
 
         bookButton.textContent =
             "Book";
+        bookButton.disabled = !resolvedOrigin || !resolvedDestination;
 
         bookButton.addEventListener(
             "click",
@@ -738,10 +741,7 @@ container.append(
 
         removeButton.addEventListener(
             "click",
-            () => onRemove(
-                origin.code,
-                destination.code
-            )
+            () => onRemove(leg.id)
         );
 
         actions.append(

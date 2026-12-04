@@ -1,4 +1,8 @@
+import { createAirportResolver, LEGACY_CATALOG, legacyReference, providerReference } from "./airport-identity.js";
+
+const LEGACY_CSV_HASH = "4d8e74e53d78bd84107adb5fa14be271f6de920072f20d4779cbbace8b1fcf8a";
 const REQUIRED_COLUMNS = [
+    "id",
     "iata_code", "icao_code", "name", "latitude_deg", "longitude_deg",
     "municipality", "region_name", "country_name", "score", "type"
 ];
@@ -44,16 +48,20 @@ function validCode(value) {
     return /^[A-Z0-9]{3}$/.test(value);
 }
 
-function normalizeAirport(row, columns) {
+function normalizeAirport(row, columns, isHistoricalSnapshot) {
     const code = (row[columns.iata_code] || "").trim().toUpperCase();
     const lat = Number(row[columns.latitude_deg]);
     const lng = Number(row[columns.longitude_deg]);
 
-    if (!validCode(code)) return null;
+    const id = row[columns.id]?.trim();
+    const reference = providerReference(id);
+    if (!validCode(code) || !reference) return null;
     if (!Number.isFinite(lat) || lat < -90 || lat > 90) return null;
     if (!Number.isFinite(lng) || lng < -180 || lng > 180) return null;
 
     return Object.freeze({
+        id, namespace: LEGACY_CATALOG, reference,
+        legacyReference: isHistoricalSnapshot ? legacyReference(code) : null,
         code,
         icao: (row[columns.icao_code] || "").trim().toUpperCase(),
         name: (row[columns.name] || "Unknown airport").trim(),
@@ -71,7 +79,11 @@ export async function loadAirports(url) {
     const response = await fetch(url, { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Airport database returned HTTP ${response.status}.`);
 
-    const rows = parseCsv(await response.text());
+    const bytes = await response.arrayBuffer();
+    const digest = globalThis.crypto?.subtle && await crypto.subtle.digest("SHA-256", bytes);
+    const hash = digest && Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    const isHistoricalSnapshot = hash === LEGACY_CSV_HASH;
+    const rows = parseCsv(new TextDecoder().decode(bytes));
     const headers = rows.shift();
     if (!headers) throw new Error("Airport database is empty.");
 
@@ -81,12 +93,17 @@ export async function loadAirports(url) {
 
     const deduplicated = new Map();
     for (const row of rows) {
-        const airport = normalizeAirport(row, columns);
+        const airport = normalizeAirport(row, columns, isHistoricalSnapshot);
         if (!airport) continue;
         const current = deduplicated.get(airport.code);
         if (!current || airport.score > current.score) deduplicated.set(airport.code, airport);
     }
 
     const list = [...deduplicated.values()].sort((a, b) => b.score - a.score);
-    return { list, byCode: deduplicated };
+    return {
+        list, byCode: deduplicated,
+        resolver: createAirportResolver(LEGACY_CATALOG, list, {
+            legacyCodes: isHistoricalSnapshot ? deduplicated : null
+        })
+    };
 }
